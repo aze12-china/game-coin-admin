@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>游戏币项目后台</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">G</div>
+          <div>
+            <h1>游戏币项目后台</h1>
+            <p>项目流转与到点指令</p>
+          </div>
+        </div>
+
+        <form id="settingsForm" class="settings-panel">
+          <label>
+            项目名称
+            <input name="projectName" value="测试项目 Alpha" />
+          </label>
+          <div class="field-grid">
+            <label>
+              队伍人数
+              <input name="teamSize" type="number" min="2" max="40" value="8" />
+            </label>
+            <label>
+              周期（月）
+              <input name="months" type="number" min="1" max="6" value="3" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              平均启动币
+              <input name="avgInitial" type="number" min="1000" step="1000" value="120000" />
+            </label>
+            <label>
+              留存底线
+              <input name="minRetain" type="number" min="0" step="500" value="8000" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              单月最低
+              <input name="monthlyMin" type="number" min="1000" step="1000" value="60000" />
+            </label>
+            <label>
+              三个月总量
+              <input name="totalTarget" type="number" min="60000" step="1000" value="240000" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              单人日均笔数
+              <input id="dailyRule" value="自动：总账号数 - 2" readonly />
+            </label>
+            <label>
+              开始日期
+              <input name="startDate" type="date" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button class="primary" type="submit">生成项目</button>
+            <button id="notifyButton" class="secondary" type="button">开启通知</button>
+          </div>
+        </form>
+
+        <section class="channel-panel">
+          <div class="panel-title">
+            <div>
+              <p class="eyebrow">人员账号</p>
+              <h3>归属、代号、权重、通道</h3>
+            </div>
+            <button id="addOwnerButton" class="secondary" type="button">增加人员</button>
+          </div>
+          <div id="channelEditor" class="channel-editor">
+            <p class="empty-note">生成项目后可调整每个账号通道。</p>
+          </div>
+        </section>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">北京时间</p>
+            <h2 id="beijingClock">--:--:--</h2>
+          </div>
+          <div class="toolbar">
+            <select id="datePicker" aria-label="交易日期"></select>
+            <button id="exportButton" class="secondary" type="button">导出 JSON</button>
+          </div>
+        </header>
+
+        <section class="notice-band" id="noticeBand">
+          <div>
+            <p class="eyebrow">到点通知</p>
+            <h3 id="noticeTitle">暂无项目</h3>
+          </div>
+          <p id="noticeDetail">生成项目后显示今日早、中、晚交易指令。</p>
+        </section>
+
+        <section class="summary-band">
+          <p id="systemSummary">
+            生成项目后，这里会自动概括当前管理系统的账号归属、通道、交易规划、通知和资金统计规则。
+          </p>
+        </section>
+
+        <section class="kpi-grid">
+          <article>
+            <span>账号数</span>
+            <strong id="kpiAccounts">0</strong>
+          </article>
+          <article>
+            <span>项目总资金</span>
+            <strong id="kpiFunds">0</strong>
+          </article>
+          <article>
+            <span>今日交易额</span>
+            <strong id="kpiDailyVolume">0</strong>
+          </article>
+          <article>
+            <span>总量一致率</span>
+            <strong id="kpiConsistency">0%</strong>
+          </article>
+        </section>
+
+        <section class="content-grid">
+          <div class="panel wide">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">交易计划</p>
+                <h3 id="scheduleTitle">请选择日期</h3>
+              </div>
+              <div class="legend">
+                <span><i class="dot morning"></i>上午 8-12</span>
+                <span><i class="dot noon"></i>中午 2-5</span>
+                <span><i class="dot evening"></i>晚上 7-9</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>付款</th>
+                    <th>收款</th>
+                    <th>金额</th>
+                    <th>通道</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="scheduleBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head compact">
+              <div>
+                <p class="eyebrow">今日账户</p>
+                <h3>余额与笔数</h3>
+              </div>
+            </div>
+            <div id="accountCards" class="account-cards"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">三个月统计</p>
+              <h3>每账号总交易量</h3>
+            </div>
+            <p id="auditText" class="audit-text">等待生成</p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>账号</th>
+                  <th>归属</th>
+                  <th>初始金币</th>
+                  <th>当前金币</th>
+                  <th>权重</th>
+                  <th>通道</th>
+                  <th>本月交易量</th>
+                  <th>周期交易量</th>
+                  <th>日均参与</th>
+                </tr>
+              </thead>
+              <tbody id="accountBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
