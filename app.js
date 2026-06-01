@@ -489,7 +489,8 @@ function generateProject(settings) {
         to: to.id,
         amount: draft.amount,
         channel,
-        executedAt: ""
+        executedAt: "",
+        pendingConfirmAt: ""
       });
     });
   }
@@ -540,12 +541,19 @@ function realtimeBalances(dayKey) {
   return balances;
 }
 
-function executeTransaction(txId) {
+function startTransaction(txId) {
+  const tx = project.transactions.find((item) => item.id === txId);
+  if (!tx || tx.executedAt || tx.pendingConfirmAt) return;
+  tx.pendingConfirmAt = new Date().toISOString();
+  renderAll();
+}
+
+function confirmTransaction(txId) {
   const tx = project.transactions.find((item) => item.id === txId);
   if (!tx || tx.executedAt) return;
   const balances = realtimeBalances(tx.date);
   if ((balances[tx.from] || 0) < tx.amount) {
-    alert(`${tx.from} 当前余额不足，不能执行这笔交易，余额最低必须为 0。`);
+    alert(`${tx.from} 当前余额不足，不能确认完成这笔交易，余额最低必须为 0。`);
     return;
   }
   tx.executedAt = new Date().toISOString();
@@ -644,6 +652,7 @@ function statsForDate(dayKey) {
 
 function transactionStatus(tx) {
   if (tx.executedAt) return "done";
+  if (tx.pendingConfirmAt) return "confirming";
   const now = beijingNow();
   const today = dateKey(now);
   if (tx.date < today) return "expired";
@@ -679,11 +688,21 @@ function renderSchedule() {
     .map((tx) => {
       const status = transactionStatus(tx);
       const statusText =
-        status === "done" ? "已执行" : status === "expired" ? "已过时段" : status === "due" ? "应执行" : "待执行";
+        status === "done"
+          ? "已完成"
+          : status === "confirming"
+            ? "待确认"
+            : status === "expired"
+              ? "已过时段"
+              : status === "due"
+                ? "应执行"
+                : "待执行";
       const action =
         status === "due"
-          ? `<button class="execute-btn" type="button" data-execute="${tx.id}">应执行</button>`
-          : `<span class="status ${status === "expired" ? "" : status}">${statusText}</span>`;
+          ? `<button class="execute-btn" type="button" data-start="${tx.id}">应执行</button>`
+          : status === "confirming"
+            ? `<span class="status due">待确认</span><button class="execute-btn confirm-btn" type="button" data-confirm="${tx.id}">确认完成</button>`
+            : `<span class="status ${status === "expired" ? "" : status}">${statusText}</span>`;
       return `<tr>
         <td><i class="dot ${tx.slotClass}"></i>${tx.slotName} ${tx.time}</td>
         <td>${tx.from}</td>
@@ -786,7 +805,7 @@ function renderNotice() {
     const latest = dueRows[dueRows.length - 1];
     noticeBand.classList.add("active");
     $("#noticeTitle").textContent = `现在应执行 ${latest.slotName} 指令`;
-    $("#noticeDetail").textContent = `${formatInstruction(latest)}；今日待执行 ${dueRows.length} 笔，点击应执行后才计入实时账户数据。`;
+    $("#noticeDetail").textContent = `${formatInstruction(latest)}；今日待执行 ${dueRows.length} 笔，点击应执行后进入待确认，确认完成后才计入实时账户数据。`;
     return;
   }
   noticeBand.classList.remove("active");
@@ -899,9 +918,15 @@ function initForm() {
 function initActions() {
   $("#datePicker").addEventListener("change", renderAll);
   $("#scheduleBody").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-execute]");
-    if (!button) return;
-    executeTransaction(button.dataset.execute);
+    const startButton = event.target.closest("[data-start]");
+    if (startButton) {
+      startTransaction(startButton.dataset.start);
+      return;
+    }
+    const confirmButton = event.target.closest("[data-confirm]");
+    if (confirmButton) {
+      confirmTransaction(confirmButton.dataset.confirm);
+    }
   });
   $("#addOwnerButton").addEventListener("click", () => {
     if (!project) {
@@ -1012,6 +1037,7 @@ function restore() {
     project.transactions.forEach((tx) => {
       tx.channel = tx.channel || "微通道";
       tx.executedAt = tx.executedAt || "";
+      tx.pendingConfirmAt = tx.pendingConfirmAt || "";
     });
     project.avgDailyParticipation =
       project.avgDailyParticipation || project.minDailyParticipation || Math.max(1, project.settings.teamSize - 2);

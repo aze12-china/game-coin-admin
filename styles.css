@@ -454,11 +454,17 @@ th {
 .execute-btn {
   min-height: 28px;
   padding: 0 10px;
+  margin-left: 6px;
   border-radius: 999px;
   color: #7a4308;
   background: #ffe5b8;
   font-size: 12px;
   font-weight: 800;
+}
+
+.confirm-btn {
+  color: white;
+  background: var(--green);
 }
 
 .execute-btn:disabled {
