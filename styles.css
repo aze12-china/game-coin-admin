@@ -451,6 +451,22 @@ th {
   background: var(--mint);
 }
 
+.execute-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: #7a4308;
+  background: #ffe5b8;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.execute-btn:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: #eef1ed;
+}
+
 .account-cards {
   display: grid;
   gap: 10px;

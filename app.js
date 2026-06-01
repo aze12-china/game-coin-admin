@@ -488,7 +488,8 @@ function generateProject(settings) {
         from: from.id,
         to: to.id,
         amount: draft.amount,
-        channel
+        channel,
+        executedAt: ""
       });
     });
   }
@@ -499,6 +500,9 @@ function generateProject(settings) {
   });
   const minVolume = Math.min(...Object.values(ownerVolumes));
   const maxVolume = Math.max(...Object.values(ownerVolumes));
+  accounts.forEach((account) => {
+    account.balance = account.initialBalance;
+  });
 
   return {
     settings,
@@ -508,7 +512,7 @@ function generateProject(settings) {
     dates,
     avgDailyParticipation,
     audit: {
-      totalFunds: accounts.reduce((sum, account) => sum + account.balance, 0),
+      totalFunds: accounts.reduce((sum, account) => sum + account.initialBalance, 0),
       initialFunds: accounts.reduce((sum, account) => sum + account.initialBalance, 0),
       minVolume,
       maxVolume,
@@ -520,6 +524,32 @@ function generateProject(settings) {
 
 function transactionsForDate(dayKey) {
   return project ? project.transactions.filter((tx) => tx.date === dayKey) : [];
+}
+
+function executedTransactionsThrough(dayKey) {
+  if (!project) return [];
+  return project.transactions.filter((tx) => tx.executedAt && tx.date <= dayKey);
+}
+
+function realtimeBalances(dayKey) {
+  const balances = Object.fromEntries(project.accounts.map((account) => [account.id, account.initialBalance]));
+  executedTransactionsThrough(dayKey).forEach((tx) => {
+    balances[tx.from] = Math.max(0, balances[tx.from] - tx.amount);
+    balances[tx.to] += tx.amount;
+  });
+  return balances;
+}
+
+function executeTransaction(txId) {
+  const tx = project.transactions.find((item) => item.id === txId);
+  if (!tx || tx.executedAt) return;
+  const balances = realtimeBalances(tx.date);
+  if ((balances[tx.from] || 0) < tx.amount) {
+    alert(`${tx.from} 当前余额不足，不能执行这笔交易，余额最低必须为 0。`);
+    return;
+  }
+  tx.executedAt = new Date().toISOString();
+  renderAll();
 }
 
 function accountCode(id) {
@@ -586,6 +616,7 @@ function reassignChannels() {
 }
 
 function statsForDate(dayKey) {
+  const balances = realtimeBalances(dayKey);
   const stats = Object.fromEntries(
     project.accounts.map((account) => [
       account.id,
@@ -593,32 +624,29 @@ function statsForDate(dayKey) {
         count: 0,
         in: 0,
         out: 0,
-        balance: account.initialBalance,
+        balance: balances[account.id] ?? account.initialBalance,
         channels: Object.fromEntries(CHANNELS.map((channel) => [channel, 0]))
       }
     ])
   );
   project.transactions
-    .filter((tx) => tx.date <= dayKey)
+    .filter((tx) => tx.executedAt && tx.date === dayKey)
     .forEach((tx) => {
-      stats[tx.from].balance -= tx.amount;
-      stats[tx.to].balance += tx.amount;
-      if (tx.date === dayKey) {
-        stats[tx.from].count += 1;
-        stats[tx.to].count += 1;
-        stats[tx.from].out += tx.amount;
-        stats[tx.to].in += tx.amount;
-        stats[tx.from].channels[tx.channel || "微通道"] += 1;
-        stats[tx.to].channels[tx.channel || "微通道"] += 1;
-      }
+      stats[tx.from].count += 1;
+      stats[tx.to].count += 1;
+      stats[tx.from].out += tx.amount;
+      stats[tx.to].in += tx.amount;
+      stats[tx.from].channels[tx.channel || "微通道"] += 1;
+      stats[tx.to].channels[tx.channel || "微通道"] += 1;
     });
   return stats;
 }
 
 function transactionStatus(tx) {
+  if (tx.executedAt) return "done";
   const now = beijingNow();
   const today = dateKey(now);
-  if (tx.date < today) return "done";
+  if (tx.date < today) return "expired";
   if (tx.date > today) return "pending";
   const [hour, minute] = tx.time.split(":").map(Number);
   const due = new Date(now);
@@ -650,14 +678,19 @@ function renderSchedule() {
   body.innerHTML = rows
     .map((tx) => {
       const status = transactionStatus(tx);
-      const statusText = status === "done" ? "已过时段" : status === "due" ? "应执行" : "待执行";
+      const statusText =
+        status === "done" ? "已执行" : status === "expired" ? "已过时段" : status === "due" ? "应执行" : "待执行";
+      const action =
+        status === "due"
+          ? `<button class="execute-btn" type="button" data-execute="${tx.id}">应执行</button>`
+          : `<span class="status ${status === "expired" ? "" : status}">${statusText}</span>`;
       return `<tr>
         <td><i class="dot ${tx.slotClass}"></i>${tx.slotName} ${tx.time}</td>
         <td>${tx.from}</td>
         <td>${tx.to}</td>
         <td class="amount">${fmt(tx.amount)}</td>
         <td><span class="channel-pill">${tx.channel || "微通道"}</span></td>
-        <td><span class="status ${status}">${statusText}</span></td>
+        <td>${action}</td>
       </tr>`;
     })
     .join("");
@@ -679,9 +712,10 @@ function renderAccountCards(dayKey) {
         </header>
         <div class="mini-row">
           <span>余额<b>${fmt(item.balance)}</b></span>
-          <span>收入<b>${fmt(item.in)}</b></span>
-          <span>支出<b>${fmt(item.out)}</b></span>
+          <span>今日进入<b>${fmt(item.in)}</b></span>
+          <span>今日出去<b>${fmt(item.out)}</b></span>
         </div>
+        <div class="channel-line">今日已执行 ${item.count} 笔</div>
         <div class="channel-line">${Object.entries(item.channels)
           .filter(([, count]) => count > 0)
           .map(([channel, count]) => `${channel} ${count}`)
@@ -729,11 +763,13 @@ function renderAccounts() {
 function renderKpis() {
   if (!project) return;
   const dayKey = $("#datePicker").value || project.dates[0];
-  const dailyVolume = transactionsForDate(dayKey).reduce((sum, tx) => sum + tx.amount, 0);
+  const dailyVolume = transactionsForDate(dayKey)
+    .filter((tx) => tx.executedAt)
+    .reduce((sum, tx) => sum + tx.amount, 0);
   const spread = project.audit.maxVolume - project.audit.minVolume;
   const consistency = project.audit.exact ? 100 : Math.max(0, 100 - (spread / Math.max(1, project.settings.totalTarget)) * 100);
   $("#kpiAccounts").textContent = project.accounts.length;
-  $("#kpiFunds").textContent = fmt(project.audit.totalFunds);
+  $("#kpiFunds").textContent = fmt(Object.values(realtimeBalances(dayKey)).reduce((sum, value) => sum + value, 0));
   $("#kpiDailyVolume").textContent = fmt(dailyVolume);
   $("#kpiConsistency").textContent = `${consistency.toFixed(1)}%`;
 }
@@ -750,7 +786,7 @@ function renderNotice() {
     const latest = dueRows[dueRows.length - 1];
     noticeBand.classList.add("active");
     $("#noticeTitle").textContent = `现在应执行 ${latest.slotName} 指令`;
-    $("#noticeDetail").textContent = `${formatInstruction(latest)}；今日已到点 ${dueRows.length} 笔。`;
+    $("#noticeDetail").textContent = `${formatInstruction(latest)}；今日待执行 ${dueRows.length} 笔，点击应执行后才计入实时账户数据。`;
     return;
   }
   noticeBand.classList.remove("active");
@@ -862,6 +898,11 @@ function initForm() {
 
 function initActions() {
   $("#datePicker").addEventListener("change", renderAll);
+  $("#scheduleBody").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-execute]");
+    if (!button) return;
+    executeTransaction(button.dataset.execute);
+  });
   $("#addOwnerButton").addEventListener("click", () => {
     if (!project) {
       alert("请先生成项目，再增加人员。");
@@ -970,6 +1011,7 @@ function restore() {
     });
     project.transactions.forEach((tx) => {
       tx.channel = tx.channel || "微通道";
+      tx.executedAt = tx.executedAt || "";
     });
     project.avgDailyParticipation =
       project.avgDailyParticipation || project.minDailyParticipation || Math.max(1, project.settings.teamSize - 2);
